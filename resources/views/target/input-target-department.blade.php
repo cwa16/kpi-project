@@ -5,6 +5,7 @@
             $startYear = 2024;
             $endYear = $currentYear + 2;
             $role = auth()->user()->role;
+            $email = auth()->user()->email;
             $departmentQuery = request()->query('department');
             $employeeQuery = request()->query('employee');
             $currentMonth = Carbon\Carbon::now()->month;
@@ -185,7 +186,7 @@
                                 @php
                                     $now = Carbon\Carbon::now();
                                 @endphp
-                                @if (($now > $deadline->start_date && $now < $deadline->end_date) || $role == 'Approver')
+                                @if (($now > $deadline->start_date && $now < $deadline->end_date) || $role == 'Approver' || $email == 'fad@bskp.co.id')
                                     <button class="bg-green-600 px-2 rounded-sm my-1">
                                         <a id="employee-link-{{ $department->employee_id }}"
                                             href="{{ route('target.showImport') }}?employee={{ $department->employee_id }}&all={{ $all }}&department={{ $department->department_id }}">

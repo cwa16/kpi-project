@@ -21,7 +21,7 @@
                         <div class="mt-1 mb-1 mx-2">
                             <select name="department" id="department" class="col-start-1 row-start-1 w-full appearance-none rounded-md py-1.5 pl-3 pr-7 text-base text-gray-500 placeholder:text-gray-400 focus:outline focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6">
                                 <option value="">-- Departmen --</option>
-                                @if ($role == 'Approver' || $email == 'johari@bskp.co.id' || $email == 'surya-sp@bskp.co.id')
+                                @if ($role == 'Approver' || $email  == 'johari@bskp.co.id' || $email == 'surya-sp@bskp.co.id')
                                 <option value="all">All Dept</option>
                                 @endif
                                 @foreach ($deptList as $item)

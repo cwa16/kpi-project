@@ -25,11 +25,16 @@ class ApprovalMatrixController extends Controller
 
         // 3. Dropdown Form Tambah
         $employees = Employee::where('is_active', 1)->orderBy('name')->get();
-        $kpiNames  = DB::table('department_targets')
-            ->select('indicator as name')
+
+        // 4. Ambil daftar KPI beserta nama Departemennya (digabung jika KPI sama ada di beda Dept)
+        $kpiList = DB::table('department_targets')
+            ->join('departments', 'department_targets.department_id', '=', 'departments.id')
+            ->select('department_targets.indicator as name', 'departments.name as dept_name')
+            ->whereNotNull('department_targets.indicator')
             ->distinct()
-            ->orderBy('indicator')
-            ->get();
+            ->orderBy('department_targets.indicator')
+            ->get()
+            ->groupBy('name'); // Group berdasarkan nama KPI
 
         return view('approval_matrix.index', [
             'title'     => 'Approval Matrix',
@@ -37,36 +42,56 @@ class ApprovalMatrixController extends Controller
             'kpis'      => $kpis,
             'matrices'  => $matrices,
             'employees' => $employees,
-            'kpiNames'  => $kpiNames,
+            'kpiList'   => $kpiList, // Menggunakan kpiList yang baru
         ]);
     }
 
-    // Menyimpan data matriks baru
+    // Menyimpan data matriks baru (Dukung Multiple Insert)
     public function store(Request $request)
     {
+        // Validasi input array
         $request->validate([
-            'employee_nik'  => 'required',
-            'kpi_name'      => 'required',
-            'approval_type' => 'required',
+            'employee_nik'   => 'required|array',
+            'employee_nik.*' => 'required',
+            'kpi_name'       => 'required|array',
+            'kpi_name.*'     => 'required',
+            'approval_type'  => 'required',
         ]);
 
-        // Cek apakah data sudah ada agar tidak duplikat
-        $exists = ApprovalMatrix::where('employee_nik', $request->employee_nik)
-            ->where('kpi_name', $request->kpi_name)
-            ->where('approval_type', $request->approval_type)
-            ->exists();
+        $added   = 0;
+        $skipped = 0;
 
-        if ($exists) {
-            return back()->with('error', 'PIC ini sudah terdaftar untuk tipe approval tersebut di KPI ini!');
+        // Looping semua Karyawan yang dipilih
+        foreach ($request->employee_nik as $nik) {
+            // Looping semua KPI yang dipilih
+            foreach ($request->kpi_name as $kpi) {
+                // Cek apakah data sudah ada agar tidak duplikat
+                $exists = ApprovalMatrix::where('employee_nik', $nik)
+                    ->where('kpi_name', $kpi)
+                    ->where('approval_type', $request->approval_type)
+                    ->exists();
+
+                if (! $exists) {
+                    ApprovalMatrix::create([
+                        'employee_nik'  => $nik,
+                        'kpi_name'      => $kpi,
+                        'approval_type' => $request->approval_type,
+                    ]);
+                    $added++;
+                } else {
+                    $skipped++;
+                }
+            }
         }
 
-        ApprovalMatrix::create([
-            'employee_nik'  => $request->employee_nik,
-            'kpi_name'      => $request->kpi_name,
-            'approval_type' => $request->approval_type,
-        ]);
-
-        return back()->with('success', 'PIC Approval berhasil ditambahkan!');
+        // Tampilkan pesan sesuai hasil looping
+        if ($added > 0 && $skipped > 0) {
+            return back()->with('success', "$added Akses ditambahkan. $skipped dilewati (sudah ada).");
+        } elseif ($added > 0) {
+            return back()->with('success', 'Semua Akses PIC Approval berhasil ditambahkan!');
+        } else {
+            return back()->with('error', 'Semua PIC & KPI yang dipilih sudah terdaftar!');
+        }
     }
 
     // Menghapus data matriks

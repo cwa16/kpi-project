@@ -1,15 +1,72 @@
 <x-app-layout :title="$title" :desc="$desc">
-    <div class="ml-64 mt-4 overflow-x-auto p-2 bg-gray-100 border border-gray-100 shadow-md shadow-black/10 rounded-md">
-        <div class="">
-            <span class="font-bold text-2xl">Monitoring Input Pencapaian KPI</span>
+    @php
+        $currentSemester = request()->query('semester') ?: (now()->month <= 6 ? 1 : 2);
+        $currentYear = request()->query('year') ?: now()->year;
+        $employeeIdParam = request()->query('employee') ?: ($employee->id ?? null);
+        $templateMonths = $currentSemester == 1
+            ? ['1' => 'Januari', '2' => 'Februari', '3' => 'Maret', '4' => 'April', '5' => 'Mei', '6' => 'Juni']
+            : ['7' => 'Juli', '8' => 'Agustus', '9' => 'September', '10' => 'Oktober', '11' => 'November', '12' => 'Desember'];
+    @endphp
+    <div class="ml-64 mt-4 overflow-x-auto p-4 bg-gray-100 border border-gray-100 shadow-md shadow-black/10 rounded-md">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <div>
+                <div class="font-bold text-2xl">Monitoring Input Pencapaian KPI</div>
+                <div class="font-semibold text-base text-gray-700">
+                    @if ($employee)
+                        {{ $employee->nik }} - {{ $employee->name }} |
+                    @endif
+                    Periode Semester {{ $currentSemester }} Tahun {{ $currentYear }}
+                </div>
+            </div>
+
+            @if ($employeeIdParam)
+                <div class="flex flex-wrap items-center gap-2">
+                    <form id="downloadTemplateForm" action="{{ route('actual.individual.template') }}" method="GET" class="flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="employee" value="{{ $employeeIdParam }}">
+                        <input type="hidden" name="year" value="{{ $currentYear }}">
+                        <input type="hidden" name="semester" value="{{ $currentSemester }}">
+                        <select name="input_filter" id="downloadInputFilter"
+                                class="rounded-md border border-gray-300 bg-white py-1.5 pl-3 pr-7 text-xs text-gray-700 focus:border-emerald-500 focus:outline-none">
+                            <option value="">-- Pilih Kategori KPI --</option>
+                            <option value="unfilled">KPI yang Belum Diinput</option>
+                            <option value="filled">KPI yang Sudah Diinput</option>
+                            <option value="both">Kombinasi Keduanya</option>
+                        </select>
+                        <select name="month" class="rounded-md border border-gray-300 bg-white py-1.5 pl-3 pr-7 text-xs text-gray-700 focus:border-blue-500 focus:outline-none">
+                            <option value="">Semua Bulan (Sem {{ $currentSemester }})</option>
+                            @foreach ($templateMonths as $mNum => $mLabel)
+                                <option value="{{ $mNum }}">{{ $mLabel }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md shadow-sm transition">
+                            <i class="ri-file-excel-2-line text-base"></i>
+                            <span>Download Template Excel</span>
+                        </button>
+                    </form>
+
+                    <a href="{{ route('actual.individual.import', ['employee' => $employeeIdParam, 'year' => $currentYear, 'semester' => $currentSemester]) }}"
+                       class="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-md shadow-sm transition">
+                        <i class="ri-upload-2-line text-base"></i>
+                        <span>Import Excel & Evidence</span>
+                    </a>
+                </div>
+            @endif
         </div>
-        <div class="">
-            <span class="font-semibold text-base mb-2">Periode Semester {{ request()->query('semester') }} Tahun {{ request()->query('year') }}</span>
-        </div>
+
+        @if (session('import_errors') && count(session('import_errors')) > 0)
+            <div class="mb-3 rounded-md bg-amber-50 border border-amber-300 p-3 text-xs text-amber-800">
+                <div class="font-semibold mb-1">Beberapa baris dilewati saat import:</div>
+                <ul class="list-disc list-inside space-y-0.5">
+                    @foreach (session('import_errors') as $err)
+                        <li>{{ $err }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         <div class="p-0 mt-2">
         <table class="w-full bg-white">
             @php
-            $currentSemester = request()->query('semester');
             $months = [];
 
             if ($currentSemester == 1) {
@@ -114,4 +171,24 @@
         </table>
     </div>
     </div>
+    <x-import-popup-modal />
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const downloadForm = document.getElementById('downloadTemplateForm');
+            const filterSelect = document.getElementById('downloadInputFilter');
+            if (downloadForm && filterSelect) {
+                downloadForm.addEventListener('submit', function (event) {
+                    if (!filterSelect.value) {
+                        event.preventDefault();
+                        window.showImportPopup({
+                            type: 'error',
+                            title: 'Pilih Kategori KPI',
+                            message: 'Sebelum mendownload template Excel, Anda harus memilih KPI yang belum diinput, KPI yang sudah diinput, atau kombinasi keduanya.',
+                            details: []
+                        });
+                    }
+                });
+            }
+        });
+    </script>
 </x-app-layout>

@@ -121,6 +121,10 @@ Route::middleware(['auth'])->group(function () {
 
     Route::prefix('actual')->group(function () {
         Route::get('/input-actual-employee', [ActualController::class, 'show'])->name('actual.show');
+        Route::get('/input-actual-employee/template', [ActualController::class, 'downloadIndividualTemplate'])->name('actual.individual.template');
+        Route::get('/input-actual-employee/import', [ActualController::class, 'showIndividualImport'])->name('actual.individual.import');
+        Route::post('/input-actual-employee/import/preview', [ActualController::class, 'previewIndividualImport'])->name('actual.individual.import.preview');
+        Route::post('/input-actual-employee/import/commit', [ActualController::class, 'commitIndividualImport'])->name('actual.individual.import.commit');
         Route::get('/input-actual-department', [ActualController::class, 'department'])->name('actual.department');
         Route::get('/input-actual-achievement/edit/{id}', [ActualController::class, 'edit'])->name('actual.edit');
         Route::post('/input-actual-achievement/store', [ActualController::class, 'store'])->name('actual.store');

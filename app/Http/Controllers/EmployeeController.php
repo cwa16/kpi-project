@@ -48,12 +48,12 @@ class EmployeeController extends Controller
         if ($role == 'Checker Div 1') {
             $deptList = $div1Dept;
         } else if ($role == 'Checker Div 2') {
-            $deptList = $div2Dept;
+            $deptList = $div1Dept->merge($div2Dept);
         } else if ($role == 'Checker WS') {
             $deptList = $ws;
         } else if ($role == 'Checker Factory') {
             $deptList = $factory;
-        } else if ($role == 'FAD') {
+        } else if ($email == 'fad@bskp.co.id') {
             $deptList = $fad;
         } elseif ($email == 'siswantoko@bskp.co.id') {
             $deptList = $div1DeptManager;

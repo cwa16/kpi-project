@@ -35,6 +35,9 @@ class ReportYearController extends Controller
         $allDept  = Department::all();
         $checker1 = DB::table('departments')->where('id', '=', $authDeptID)->get();
         $accFin   = DB::table('departments')->whereIn('name', ['Accounting', 'Finance'])->get();
+        $divA     = DB::table('departments')->whereIn('name', ['Sub Div A', 'Sub Div B'])->get();
+        $divB     = DB::table('departments')->whereIn('name', ['Sub Div C', 'Sub Div D'])->get();
+        $divC     = DB::table('departments')->whereIn('name', ['Sub Div E', 'Sub Div F'])->get();
         $deptList = [];
 
         $listStatus = DB::table('employees')->select('status')
@@ -93,7 +96,7 @@ class ReportYearController extends Controller
         // dd($employee, $department);
 
         if ($employee || $department || $status) {
-            if ($role == 'Checker Div 1' || $role == 'Checker Div 2') {
+            if ($role == 'Checker Div 1' || $role == 'Checker Div 2' || $email == 'yuli@bskp.co.id') {
                 $deptList = $divDept;
             } elseif ($role == 'FAD' || $email == 'tabrani@bskp.co.id' || $email == 'siswantoko@bskp.co.id') {
                 $deptList = $divFAD;
@@ -102,7 +105,15 @@ class ReportYearController extends Controller
             } elseif ($authDeptID == 12) {
                 $deptList = $fsd;
             } elseif ($role == 'Checker 1') {
-                $deptList = $checker1;
+                if ($email == 'rudy.harmawan@bskp.co.id') {
+                    $deptList = $divA;
+                } elseif ($email == 'joko@bskp.co.id') {
+                    $deptList = $divB;
+                } elseif ($email == 'rian@bskp.co.id') {
+                    $deptList = $divC;
+                } else {
+                    $deptList = $checker1;
+                }
             } elseif ($email == 'hendi@bskp.co.id') {
                 $deptList = $accFin;
             } elseif ($role == 'Checker Factory') {
@@ -127,9 +138,12 @@ class ReportYearController extends Controller
         $ws      = DB::table('departments')->where('name', '=', 'Workshop')->get();
         $factory = DB::table('departments')->where('name', '=', 'Factory')->get();
         $accFin  = DB::table('departments')->whereIn('name', ['Accounting', 'Finance'])->get();
+        $divA    = DB::table('departments')->whereIn('name', ['Sub Div A', 'Sub Div B'])->get();
+        $divB    = DB::table('departments')->whereIn('name', ['Sub Div C', 'Sub Div D'])->get();
+        $divC    = DB::table('departments')->whereIn('name', ['Sub Div E', 'Sub Div F'])->get();
         $allDept = Department::all();
 
-        if ($role == 'Checker Div 1' || $role == 'Checker Div 2') {
+        if ($role == 'Checker Div 1' || $role == 'Checker Div 2' || $email == 'yuli@bskp.co.id') {
             $deptList = $divDept;
             return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
         } else if ($role == 'FAD' || $email == 'tabrani@bskp.co.id' || $email == 'siswantoko@bskp.co.id') {
@@ -146,6 +160,15 @@ class ReportYearController extends Controller
             return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
         } else if ($role == 'Approver' || $role == 'Mng Approver') {
             $deptList = $allDept;
+            return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
+        } elseif ($email == 'rudy.harmawan@bskp.co.id') {
+            $deptList = $divA;
+            return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
+        } elseif ($email == 'joko@bskp.co.id') {
+            $deptList = $divB;
+            return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
+        } elseif ($email == 'rian@bskp.co.id') {
+            $deptList = $divC;
             return view('report.list-department-report', ['title' => 'Report', 'desc' => 'Department List', 'deptList' => $deptList]);
         } else {
             $deptList = DB::table('departments')->where('departments.id', $authDept)

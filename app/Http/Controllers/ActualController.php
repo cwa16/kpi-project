@@ -10,6 +10,7 @@ use App\Models\Actual;
 use App\Models\Department;
 use App\Models\DepartmentActual;
 use App\Models\Employee;
+use App\Services\IndividualActualExcelService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ActualController extends Controller
 {
@@ -1032,5 +1034,318 @@ class ActualController extends Controller
         );
 
         return redirect()->back()->with('success', 'Reminder Mng Approval Email Sent Successfully');
+    }
+
+    private function authorizeIndividualEmployeeAccess(int $employeeId): void
+    {
+        $user = Auth::user();
+        if (
+            $user
+            && $user->input_type === 'Individual'
+            && !in_array($user->role, ['Approver', 'Mng Approver'], true)
+            && (int) $user->id !== $employeeId
+        ) {
+            abort(403, 'Unauthorized');
+        }
+    }
+
+    public function downloadIndividualTemplate(Request $request, IndividualActualExcelService $excelService)
+    {
+        $employeeId = (int) $request->query('employee');
+        $employee = Employee::find($employeeId);
+
+        if (!$employee) {
+            return view('components/404-page');
+        }
+
+        $this->authorizeIndividualEmployeeAccess($employee->id);
+
+        $year = (int) ($request->query('year') ?: now()->year);
+        $semester = (int) ($request->query('semester') ?: (now()->month <= 6 ? 1 : 2));
+        $semester = in_array($semester, [1, 2], true) ? $semester : 1;
+        $monthParam = $request->query('month');
+        $month = ($monthParam !== null && $monthParam !== '' && (int) $monthParam >= 1 && (int) $monthParam <= 12)
+            ? (int) $monthParam
+            : null;
+
+        $inputFilter = $request->query('input_filter');
+        if (!in_array($inputFilter, ['unfilled', 'filled', 'both'], true)) {
+            $msg = 'Silakan pilih kategori KPI terlebih dahulu (Belum Diinput, Sudah Diinput, atau Kombinasi Keduanya) sebelum mendownload template.';
+            flash()->error($msg);
+            return redirect()->back()->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Pilih Kategori KPI',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        $spreadsheet = $excelService->generateTemplate($employee, $year, $semester, $month, $inputFilter);
+        $sheet = $spreadsheet->getSheetByName('Input KPI Aktual') ?? $spreadsheet->getActiveSheet();
+
+        if ($sheet->getHighestDataRow() < 6) {
+            $filterLabel = IndividualActualExcelService::FILTER_LABELS[$inputFilter] ?? $inputFilter;
+            $msg = "Tidak ada data untuk kategori \"{$filterLabel}\" pada periode yang dipilih.";
+            flash()->error($msg);
+            return redirect()->back()->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Template Kosong',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        $safeName = preg_replace('/[^A-Za-z0-9_-]+/', '_', $employee->name);
+        $suffix = $month ? ('Bulan' . $month) : ('Sem' . $semester);
+        $filterTag = match ($inputFilter) {
+            'unfilled' => 'BelumDiinput',
+            'filled' => 'SudahDiinput',
+            default => 'Kombinasi',
+        };
+        $filename = "Template_KPI_Aktual_{$employee->nik}_{$safeName}_{$year}_{$suffix}_{$filterTag}.xlsx";
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function showIndividualImport(Request $request)
+    {
+        $employeeId = (int) $request->query('employee');
+        $employee = Employee::find($employeeId);
+
+        if (!$employee) {
+            return view('components/404-page');
+        }
+
+        $this->authorizeIndividualEmployeeAccess($employee->id);
+
+        $year = (int) ($request->query('year') ?: now()->year);
+        $semester = (int) ($request->query('semester') ?: (now()->month <= 6 ? 1 : 2));
+        $semester = in_array($semester, [1, 2], true) ? $semester : 1;
+
+        return view('actual.import-actual-employee', [
+            'title' => 'Import Data Realisasi (Excel)',
+            'desc' => 'Upload Template Excel & Evidence',
+            'employee' => $employee,
+            'year' => $year,
+            'semester' => $semester,
+            'previewData' => null,
+        ]);
+    }
+
+    public function previewIndividualImport(Request $request, IndividualActualExcelService $excelService)
+    {
+        $validator = Validator::make($request->all(), [
+            'employee_id' => 'required|integer|exists:employees,id',
+            'year' => 'required|integer|min:2020|max:2100',
+            'semester' => 'required|in:1,2',
+            'input_filter' => 'required|in:unfilled,filled,both',
+            'excel_file' => 'required|file|mimes:xlsx|max:20480',
+            'evidence_files.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            'evidence_zip' => 'nullable|file|mimes:zip|max:51200',
+        ], [
+            'input_filter.required' => 'Kategori KPI (Belum Diinput / Sudah Diinput / Kombinasi) wajib dipilih sebelum import.',
+            'input_filter.in' => 'Kategori KPI yang dipilih tidak valid.',
+            'excel_file.required' => 'File template Excel (.xlsx) wajib dipilih.',
+            'excel_file.mimes' => 'File template harus berformat .xlsx.',
+            'evidence_files.*.mimes' => 'File evidence harus berformat .pdf, .jpg, .jpeg, atau .png.',
+            'evidence_zip.mimes' => 'Arsip evidence harus berformat .zip.',
+        ]);
+
+        if ($validator->fails()) {
+            $msg = $validator->errors()->first();
+            flash()->error($msg);
+            return redirect()->back()->withErrors($validator)->withInput()->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Upload Tidak Valid',
+                'message' => $msg,
+                'details' => $validator->errors()->all(),
+            ]);
+        }
+
+        $employee = Employee::findOrFail((int) $request->input('employee_id'));
+        $this->authorizeIndividualEmployeeAccess($employee->id);
+
+        $year = (int) $request->input('year');
+        $semester = (int) $request->input('semester');
+        $inputFilter = (string) $request->input('input_filter');
+        $previewToken = Str::random(24);
+
+        try {
+            $previewData = $excelService->parseUploadedWorkbook(
+                $request->file('excel_file')->getRealPath(),
+                $employee,
+                $year,
+                $semester,
+                $request->file('evidence_files', []) ?? [],
+                $request->hasFile('evidence_zip') ? $request->file('evidence_zip')->getRealPath() : null,
+                $previewToken,
+                $inputFilter
+            );
+        } catch (\InvalidArgumentException $e) {
+            $excelService->cleanupPreviewDirectory($previewToken);
+            flash()->error($e->getMessage());
+            return redirect()->back()->with('error', $e->getMessage())->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Template Tidak Sesuai',
+                'message' => $e->getMessage(),
+                'details' => [],
+            ]);
+        } catch (\Throwable $e) {
+            $excelService->cleanupPreviewDirectory($previewToken);
+            Log::error('Excel actual preview error: ' . $e->getMessage());
+            $msg = 'Gagal membaca file Excel: ' . $e->getMessage();
+            flash()->error($msg);
+            return redirect()->back()->with('error', $msg)->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Gagal Membaca Excel',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        return view('actual.import-actual-employee', [
+            'title' => 'Preview Import Realisasi KPI',
+            'desc' => 'Verifikasi Data & Evidence sebelum Simpan',
+            'employee' => $employee,
+            'year' => $year,
+            'semester' => $semester,
+            'previewData' => $previewData,
+        ]);
+    }
+
+    public function commitIndividualImport(Request $request, IndividualActualExcelService $excelService)
+    {
+        $validator = Validator::make($request->all(), [
+            'employee_id' => 'required|integer|exists:employees,id',
+            'year' => 'required|integer|min:2020|max:2100',
+            'semester' => 'required|in:1,2',
+            'input_filter' => 'required|in:unfilled,filled,both',
+            'preview_token' => 'required|string',
+            'selected_rows' => 'nullable|array',
+            'rows' => 'required|array',
+            'row_files.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+        ]);
+
+        if ($validator->fails()) {
+            $msg = 'Data import tidak valid: ' . $validator->errors()->first();
+            flash()->error($msg);
+            return redirect()->route('actual.individual.import', [
+                'employee' => $request->input('employee_id'),
+                'year' => $request->input('year'),
+                'semester' => $request->input('semester'),
+            ])->with('error', $msg)->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Validasi Gagal',
+                'message' => $msg,
+                'details' => $validator->errors()->all(),
+            ]);
+        }
+
+        $employee = Employee::findOrFail((int) $request->input('employee_id'));
+        $this->authorizeIndividualEmployeeAccess($employee->id);
+
+        $year = (int) $request->input('year');
+        $semester = (int) $request->input('semester');
+        $inputFilter = (string) $request->input('input_filter');
+        $selectedRows = $request->input('selected_rows', []);
+
+        if (empty($selectedRows)) {
+            $excelService->cleanupPreviewDirectory((string) $request->input('preview_token'));
+            $msg = 'Tidak ada baris KPI yang dipilih untuk disimpan.';
+            flash()->error($msg);
+            return redirect()->route('actual.individual.import', [
+                'employee' => $employee->id,
+                'year' => $year,
+                'semester' => $semester,
+            ])->with('error', $msg)->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Tidak Ada Data Dipilih',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        try {
+            $result = $excelService->commitRows(
+                $employee,
+                $year,
+                $selectedRows,
+                $request->input('rows', []),
+                $request->file('row_files', []) ?? [],
+                (string) $request->input('preview_token'),
+                Auth::user(),
+                $inputFilter
+            );
+        } catch (\Throwable $e) {
+            Log::error('Excel actual commit error: ' . $e->getMessage());
+            $msg = 'Gagal menyimpan data import: ' . $e->getMessage();
+            flash()->error($msg);
+            return redirect()->route('actual.individual.import', [
+                'employee' => $employee->id,
+                'year' => $year,
+                'semester' => $semester,
+            ])->with('error', $msg)->with('popup_feedback', [
+                'type' => 'error',
+                'title' => 'Gagal Menyimpan Data',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        if ($result['saved'] > 0 && empty($result['errors'])) {
+            $msg = "Berhasil menyimpan {$result['saved']} data KPI Aktual beserta evidence ke aplikasi.";
+            flash()->success($msg);
+
+            return redirect()->route('actual.show', [
+                'employee' => $employee->id,
+                'year' => $year,
+                'semester' => $semester,
+            ])->with('success', $msg)->with('popup_feedback', [
+                'type' => 'success',
+                'title' => 'Import Berhasil!',
+                'message' => $msg,
+                'details' => [],
+            ]);
+        }
+
+        if ($result['saved'] > 0) {
+            $msg = "Berhasil menyimpan {$result['saved']} data KPI Aktual, namun {$this->countText(count($result['errors']))} dilewati.";
+            flash()->warning($msg);
+
+            return redirect()->route('actual.show', [
+                'employee' => $employee->id,
+                'year' => $year,
+                'semester' => $semester,
+            ])->with('import_errors', $result['errors'])->with('popup_feedback', [
+                'type' => 'warning',
+                'title' => 'Import Sebagian Berhasil',
+                'message' => $msg,
+                'details' => $result['errors'],
+            ]);
+        }
+
+        $msg = 'Tidak ada data yang berhasil disimpan. Periksa kendala di bawah ini lalu coba kembali.';
+        flash()->error($msg);
+
+        return redirect()->route('actual.individual.import', [
+            'employee' => $employee->id,
+            'year' => $year,
+            'semester' => $semester,
+        ])->with('error', $msg)->with('popup_feedback', [
+            'type' => 'error',
+            'title' => 'Gagal Menyimpan Data',
+            'message' => $msg,
+            'details' => $result['errors'],
+        ]);
+    }
+
+    private function countText(int $count): string
+    {
+        return "{$count} baris";
     }
 }
